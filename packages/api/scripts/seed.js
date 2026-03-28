@@ -1,8 +1,9 @@
 /**
  * Seed script — populates the database with realistic contractor data for MVP demo.
- * Run with: node scripts/seed.js
  *
- * Uses Unsplash Source for free placeholder images (no API key needed).
+ * Usage:
+ *   node scripts/seed.js          — run the full seed
+ *   node scripts/seed.js --menu   — interactive CLI menu
  */
 
 process.on('uncaughtException', (err) => {
@@ -15,21 +16,18 @@ process.on('unhandledRejection', (err) => {
   process.exit(1);
 });
 
-console.log('Starting seed script...');
-
 require('dotenv').config();
-console.log('DATABASE_URL:', process.env.DATABASE_URL ? 'set' : 'NOT SET');
 
 const { Pool } = require('pg');
+const readline = require('readline');
 
-// Use a pre-hashed password to avoid bcrypt native binary issues
-// This is the bcrypt hash of 'Password123!' with salt rounds 10
+// Pre-hashed 'Password123!' with bcrypt salt rounds 10
 const passwordHash = '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 // ---------------------------------------------------------------------------
-// Unsplash placeholder images by category keyword
+// Unsplash placeholder images by category
 // ---------------------------------------------------------------------------
 const CATEGORY_IMAGES = {
   Plumbing: [
@@ -82,10 +80,9 @@ const CATEGORIES = [
 ];
 
 const CONTRACTORS = [
-  // Plumbing
   {
     email: 'mike.plumbing@example.com',
-    display_name: 'Mike\'s Plumbing Solutions',
+    display_name: "Mike's Plumbing Solutions",
     bio: 'Licensed master plumber with 15 years of experience. Specializing in residential and commercial plumbing repairs, installations, and emergency services.',
     service_area: 'Greater Los Angeles, CA',
     category: 'Plumbing',
@@ -104,7 +101,6 @@ const CONTRACTORS = [
       { title: 'Drain Cleaning & Unclogging', description: 'Professional drain cleaning using hydro-jetting and snake equipment. Kitchen, bathroom, and main line drains. Preventative maintenance plans available.', price_min: 100, price_max: 350, availability: 'Mon–Fri, 7am–7pm' },
     ],
   },
-  // Electrical
   {
     email: 'spark.electric@example.com',
     display_name: 'Spark Electric Co.',
@@ -126,7 +122,6 @@ const CONTRACTORS = [
       { title: 'EV Charger Installation', description: 'Level 2 home EV charger installation. Compatible with Tesla, Ford, GM, and all major EV brands. Includes dedicated circuit and permit filing.', price_min: 500, price_max: 1200, availability: 'Mon–Sat' },
     ],
   },
-  // Carpentry
   {
     email: 'craftwood@example.com',
     display_name: 'CraftWood Carpentry',
@@ -138,7 +133,6 @@ const CONTRACTORS = [
       { title: 'Deck Building & Repair', description: 'New deck construction and existing deck repair. Composite and natural wood options. Includes design, permits, and full installation.', price_min: 2000, price_max: 8000, availability: 'Spring/Summer season' },
     ],
   },
-  // Painting
   {
     email: 'colorcraft@example.com',
     display_name: 'ColorCraft Painting',
@@ -150,7 +144,6 @@ const CONTRACTORS = [
       { title: 'Exterior Painting & Staining', description: 'Exterior house painting and wood staining. Includes pressure washing, priming, and two coats. Weather-resistant finishes available.', price_min: 1500, price_max: 6000, availability: 'Spring through Fall' },
     ],
   },
-  // Landscaping
   {
     email: 'greenthumb@example.com',
     display_name: 'Green Thumb Landscaping',
@@ -162,7 +155,6 @@ const CONTRACTORS = [
       { title: 'Landscape Design & Installation', description: 'Custom landscape design with plant selection, hardscaping, and irrigation. From concept to completion. Free design consultation for projects over $2,000.', price_min: 1500, price_max: 15000, availability: 'Spring & Summer' },
     ],
   },
-  // HVAC
   {
     email: 'cool.air@example.com',
     display_name: 'Cool Air HVAC Services',
@@ -174,7 +166,6 @@ const CONTRACTORS = [
       { title: 'New AC System Installation', description: 'Full AC system replacement and installation. Energy-efficient units from Carrier, Trane, and Lennox. Includes removal of old system and 1-year labor warranty.', price_min: 3000, price_max: 8000, availability: 'Mon–Fri' },
     ],
   },
-  // Roofing
   {
     email: 'apex.roofing@example.com',
     display_name: 'Apex Roofing Pros',
@@ -186,7 +177,6 @@ const CONTRACTORS = [
       { title: 'Full Roof Replacement', description: 'Complete roof tear-off and replacement. Asphalt shingles, metal, and tile options. Includes underlayment, flashing, and gutters. 10-year workmanship warranty.', price_min: 5000, price_max: 20000, availability: 'Year-round' },
     ],
   },
-  // Cleaning
   {
     email: 'sparkle.clean@example.com',
     display_name: 'Sparkle Clean Services',
@@ -201,17 +191,43 @@ const CONTRACTORS = [
 ];
 
 // ---------------------------------------------------------------------------
-// Main seed function
+// Helpers
 // ---------------------------------------------------------------------------
+
+/** Prompt the user for a line of input, with an optional default value. */
+function prompt(rl, question, defaultValue) {
+  return new Promise((resolve) => {
+    const hint = defaultValue !== undefined ? ` (default: ${defaultValue})` : '';
+    rl.question(`${question}${hint}: `, (answer) => {
+      const trimmed = answer.trim();
+      resolve(trimmed !== '' ? trimmed : (defaultValue ?? ''));
+    });
+  });
+}
+
+/** Pick one item from a numbered list. Returns the chosen value. */
+async function pickFromList(rl, label, items) {
+  console.log(`\n${label}`);
+  items.forEach((item, i) => console.log(`  ${i + 1}. ${item}`));
+  while (true) {
+    const raw = await prompt(rl, `Enter number (1–${items.length})`);
+    const n = parseInt(raw, 10);
+    if (n >= 1 && n <= items.length) return items[n - 1];
+    console.log('  Invalid choice, try again.');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Core DB operations
+// ---------------------------------------------------------------------------
+
 async function seed() {
   const client = await pool.connect();
-
   try {
     await client.query('BEGIN');
+    console.log('\n🌱 Seeding ContractorHub database...\n');
 
-    console.log('🌱 Seeding ContractorHub database...\n');
-
-    // 1. Insert categories
+    // 1. Categories
     console.log('📂 Creating categories...');
     const categoryIds = {};
     for (const name of CATEGORIES) {
@@ -223,15 +239,12 @@ async function seed() {
         [name]
       );
       categoryIds[name] = res.rows[0].id;
-      console.log(`   ✓ ${name} (${res.rows[0].id})`);
+      console.log(`   ✓ ${name}`);
     }
 
-    // 2. Insert contractors + listings
+    // 2. Contractors + listings
     console.log('\n👷 Creating contractors and listings...');
-    // Pre-hashed 'Password123!' — avoids bcrypt native binary dependency
-
     for (const contractor of CONTRACTORS) {
-      // Insert user
       const userRes = await client.query(
         `INSERT INTO users (email, password_hash, role)
          VALUES ($1, $2, 'contractor')
@@ -241,7 +254,6 @@ async function seed() {
       );
       const userId = userRes.rows[0].id;
 
-      // Insert contractor profile
       await client.query(
         `INSERT INTO contractor_profiles (user_id, display_name, bio, service_area, is_verified)
          VALUES ($1, $2, $3, $4, true)
@@ -252,20 +264,25 @@ async function seed() {
 
       const categoryId = categoryIds[contractor.category];
 
-      // Insert listings
       for (let i = 0; i < contractor.listings.length; i++) {
         const listing = contractor.listings[i];
 
+        // Upsert — safe to re-run without creating duplicates
         const listingRes = await client.query(
-          `INSERT INTO listings (contractor_id, category_id, title, description, price_min, price_max, availability, is_active)
+          `INSERT INTO listings
+             (contractor_id, category_id, title, description, price_min, price_max, availability, is_active)
            VALUES ($1, $2, $3, $4, $5, $6, $7, true)
+           ON CONFLICT (contractor_id, title) DO UPDATE
+             SET description  = EXCLUDED.description,
+                 price_min    = EXCLUDED.price_min,
+                 price_max    = EXCLUDED.price_max,
+                 availability = EXCLUDED.availability,
+                 updated_at   = now()
            RETURNING id`,
           [userId, categoryId, listing.title, listing.description, listing.price_min, listing.price_max, listing.availability]
         );
 
         const listingId = listingRes.rows[0].id;
-
-        // Insert placeholder image (storage_key stores the full URL for seeded data)
         const imageUrl = getImage(contractor.category, i);
         await client.query(
           `INSERT INTO listing_images (listing_id, storage_key, position)
@@ -278,7 +295,7 @@ async function seed() {
       }
     }
 
-    // 3. Insert a demo consumer account
+    // 3. Demo consumer
     console.log('\n👤 Creating demo consumer account...');
     const consumerRes = await client.query(
       `INSERT INTO users (email, password_hash, role)
@@ -303,15 +320,159 @@ async function seed() {
     console.log('  Contractor: mike.plumbing@example.com');
     console.log('  Contractor: spark.electric@example.com');
     console.log('  ... and more (see scripts/seed.js)\n');
-
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('❌ Seed failed:', err.message);
     throw err;
   } finally {
     client.release();
-    await pool.end();
   }
 }
 
-seed().catch(() => process.exit(1));
+// ---------------------------------------------------------------------------
+// CLI menu — add a new listing interactively
+// ---------------------------------------------------------------------------
+
+async function addListingMenu() {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+
+  try {
+    console.log('\n── Add New Listing ──────────────────────────────\n');
+
+    // 1. Pick contractor
+    const contractorRows = await pool.query(
+      `SELECT u.id, cp.display_name, u.email
+       FROM users u
+       JOIN contractor_profiles cp ON cp.user_id = u.id
+       WHERE u.role = 'contractor'
+       ORDER BY cp.display_name`
+    );
+
+    if (contractorRows.rows.length === 0) {
+      console.log('No contractors found. Run the seed first.');
+      return;
+    }
+
+    const contractorLabels = contractorRows.rows.map(
+      (r) => `${r.display_name} <${r.email}>`
+    );
+    const chosenLabel = await pickFromList(rl, 'Select contractor:', contractorLabels);
+    const contractor = contractorRows.rows[contractorLabels.indexOf(chosenLabel)];
+
+    // 2. Pick category
+    const categoryRows = await pool.query(
+      `SELECT id, name FROM categories WHERE is_active = true ORDER BY name`
+    );
+    const categoryNames = categoryRows.rows.map((r) => r.name);
+    const chosenCategory = await pickFromList(rl, 'Select category:', categoryNames);
+    const category = categoryRows.rows.find((r) => r.name === chosenCategory);
+
+    // 3. Listing details
+    console.log('\nListing details (press Enter to skip optional fields):\n');
+    const title       = await prompt(rl, 'Title');
+    const description = await prompt(rl, 'Description');
+    const priceMin    = await prompt(rl, 'Price min (optional)', '');
+    const priceMax    = await prompt(rl, 'Price max (optional)', '');
+    const availability = await prompt(rl, 'Availability (optional)', '');
+
+    if (!title || !description) {
+      console.log('\n❌ Title and description are required.');
+      return;
+    }
+
+    // 4. Confirm
+    console.log('\n── Review ───────────────────────────────────────');
+    console.log(`  Contractor : ${contractor.display_name}`);
+    console.log(`  Category   : ${category.name}`);
+    console.log(`  Title      : ${title}`);
+    console.log(`  Description: ${description}`);
+    console.log(`  Price      : ${priceMin || '—'} – ${priceMax || '—'}`);
+    console.log(`  Availability: ${availability || '—'}`);
+    console.log('─────────────────────────────────────────────────\n');
+
+    const confirm = await prompt(rl, 'Save listing? (y/n)', 'y');
+    if (confirm.toLowerCase() !== 'y') {
+      console.log('Cancelled.');
+      return;
+    }
+
+    // 5. Insert
+    const res = await pool.query(
+      `INSERT INTO listings
+         (contractor_id, category_id, title, description, price_min, price_max, availability, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, true)
+       ON CONFLICT (contractor_id, title) DO UPDATE
+         SET description  = EXCLUDED.description,
+             price_min    = EXCLUDED.price_min,
+             price_max    = EXCLUDED.price_max,
+             availability = EXCLUDED.availability,
+             updated_at   = now()
+       RETURNING id`,
+      [
+        contractor.id,
+        category.id,
+        title,
+        description,
+        priceMin !== '' ? priceMin : null,
+        priceMax !== '' ? priceMax : null,
+        availability !== '' ? availability : null,
+      ]
+    );
+
+    console.log(`\n✅ Listing saved (id: ${res.rows[0].id})\n`);
+  } finally {
+    rl.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main menu
+// ---------------------------------------------------------------------------
+
+async function mainMenu() {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+
+  console.log('\n── ContractorHub Seed CLI ───────────────────────');
+  console.log('  1. Run full seed');
+  console.log('  2. Add a new listing');
+  console.log('  3. Exit');
+  console.log('─────────────────────────────────────────────────\n');
+
+  const choice = await prompt(rl, 'Choose an option (1–3)');
+  rl.close();
+
+  switch (choice) {
+    case '1':
+      await seed();
+      break;
+    case '2':
+      await addListingMenu();
+      break;
+    case '3':
+      console.log('Bye!');
+      break;
+    default:
+      console.log('Invalid option.');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+const useMenu = process.argv.includes('--menu');
+
+(async () => {
+  try {
+    if (useMenu) {
+      await mainMenu();
+    } else {
+      await seed();
+    }
+  } catch (err) {
+    console.error(err);
+    process.exit(1);
+  } finally {
+    await pool.end();
+  }
+})();
